@@ -2,6 +2,24 @@
 
 This checklist tracks the implementation progress of all GravLens-MMA pipeline phases. Use `[ ]` for uncompleted tasks, `[/]` for in-progress tasks, and `[x]` for completed tasks.
 
+## 🚀 GravLens-MMA Progress Dashboard
+
+* **Overall Progress**: 10%
+* **Current Phase**: Phase 1: Spatial Warehouse & Completeness Masking
+* **Completed Modules**:
+  *  Research Design & Problem Specification
+  *  Metrics & Success Gates Specification
+  *  Database Schema Specification
+  *  GNN Graph Schema Specification
+  *  Data Dictionary Specification
+  *  Experiment Tracking Framework
+  *  Repository Initialization & Git Sync
+* **Current Focus**:
+  * 🔄 Load GLADE+ into PostgreSQL Database
+  * 🔄 Implement Anisotropic Completeness Masking Surfaces
+* **Next Major Milestone**:
+  * 🎯 Spatial warehouse running with sub-second angular crossmatch query performance
+
 ---
 
 ## 🔍 Phase 0: Research Design & Metrics Framework
@@ -28,6 +46,10 @@ This checklist tracks the implementation progress of all GravLens-MMA pipeline p
 - [ ] Run surface interpolation to attach `completeness_fraction` values to all galaxies
 - [ ] Generate database indexes on coordinate, HEALPix, and completeness fields
 - [ ] Export completeness mask HEALPix FITS validation file
+- [ ] Generate sky completeness heatmap
+- [ ] Compare observed vs expected luminosity density
+- [ ] Validate completeness mask against published GLADE+ completeness estimates
+- [ ] Generate completeness uncertainty report
 
 ---
 
@@ -55,9 +77,19 @@ This checklist tracks the implementation progress of all GravLens-MMA pipeline p
 
 ---
 
+## 📈 Phase 3.5: Benchmark Dataset Construction
+
+- [ ] Collect historical O3/O4 events with known or plausible host associations
+- [ ] Create immutable benchmark dataset version v1
+- [ ] Define train/validation/test event splits
+- [ ] Generate benchmark metadata report
+- [ ] Freeze benchmark dataset before simulation begins
+
+---
+
 ## 🧪 Phase 4: Robust Simulation & Out-of-Distribution Stress Testing
 
-- [ ] Configure COMPAS binary population synthesis simulation scripts
+- [ ] Build lightweight synthetic BNS injection framework
 - [ ] Implement synthetic merger host galaxy mapping weighted by star formation proxies
 - [ ] Build BAYESTAR fast localization simulation scripts for mock events
 - [ ] Generate nominal training set population
@@ -76,6 +108,10 @@ This checklist tracks the implementation progress of all GravLens-MMA pipeline p
 - [ ] **Phase 5 Gate Check**: Verify GNN improves over XGBoost by $\ge 5\%$ on in-distribution test
 - [ ] **Phase 5 Stress Gate Check**: Verify GNN degradation is $\le 15\%$ across all OOD stress populations
 - [ ] Perform ablation study removing GNN edge features, tile nodes, and message passing rounds
+- [ ] Benchmark inference latency (< 30 sec/event)
+- [ ] Benchmark graph construction latency
+- [ ] Benchmark GPU memory usage
+- [ ] Verify scalability up to 50,000 candidate galaxies
 
 ---
 
