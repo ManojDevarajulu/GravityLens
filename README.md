@@ -1,4 +1,4 @@
-# 🌌 GravLens-MMA (Multi-Messenger Astronomy)
+# 🌌 GravityLens-MMA (Multi-Messenger Astronomy)
 
 ![GravLens-MMA Header](docs/assets/logo.png)
 
