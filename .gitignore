@@ -70,3 +70,18 @@ Thumbs.db
 Ehthumbs.db
 Desktop.ini
 .DS_Store
+
+# Datasets
+datasets/
+
+# Generated plots/figures
+Eps1.png
+Eps1.svg
+
+# Local database and log files
+*.log
+*.sqlite
+*.db
+# Temporary/Task markdown files
+tasks.md
+phases_implementation.md
