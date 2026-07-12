@@ -1,0 +1,39 @@
+# 📦 GravLens-MMA: Project Requirements
+
+# --- Core & Math ---
+numpy>=1.22.0
+pandas>=1.4.0
+scipy>=1.8.0
+tqdm>=4.64.0
+
+# --- Astrophysics & Spatial ---
+astropy>=5.0
+astropy-healpix>=0.7
+# Note: healpy is useful for sky map operations but might require C++ compilers on Windows.
+# Install it via 'pip install healpy' or conda if needed.
+
+# --- Machine Learning & Baselines ---
+scikit-learn>=1.0.0
+xgboost>=1.6.0
+
+# --- Database Integration ---
+psycopg2-binary>=2.9.0
+
+# --- Interactive Notebooks & Development ---
+jupyter>=1.0.0
+ipykernel>=6.0.0
+matplotlib>=3.5.0
+seaborn>=0.11.0
+
+# --- FastAPI API & Live Alerts ---
+fastapi>=0.75.0
+uvicorn[standard]>=0.17.0
+pydantic>=1.9.0
+requests>=2.27.0
+confluent-kafka>=1.8.0
+
+# --- Deep Learning (Heterogeneous GNN) ---
+# Note: Install torch and torch-geometric following your system's CUDA/CPU configuration.
+# Example for CPU or matching CUDA:
+# pip install torch
+# pip install torch-geometric
