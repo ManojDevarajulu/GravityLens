@@ -7,12 +7,6 @@ from dotenv import load_dotenv
 # Load environment variables from .env
 load_dotenv()
 
-db_host = os.getenv("DB_HOST")
-db_port = os.getenv("DB_PORT")
-db_name = os.getenv("DB_NAME")
-db_user = os.getenv("DB_USER")
-db_password = os.getenv("DB_PASSWORD")
-
 # Connection pool instance, initialized lazily on first access
 _connection_pool = None
 
@@ -22,6 +16,11 @@ def get_connection_pool():
     """
     global _connection_pool
     if _connection_pool is None:
+        db_host = os.getenv("DB_HOST", "localhost")
+        db_port = os.getenv("DB_PORT", "5433")
+        db_name = os.getenv("DB_NAME", "gravity_lens")
+        db_user = os.getenv("DB_USER", "postgres")
+        db_password = os.getenv("DB_PASSWORD", "password123")
         try:
             _connection_pool = pool.ThreadedConnectionPool(
                 minconn=1,

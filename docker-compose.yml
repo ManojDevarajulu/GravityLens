@@ -2,7 +2,9 @@ version: '3.8'
 
 services:
   db:
-    build: .
+    build:
+      context: .
+      dockerfile: dockerfile
     container_name: gravity_lens_db
     restart: always
     environment:
