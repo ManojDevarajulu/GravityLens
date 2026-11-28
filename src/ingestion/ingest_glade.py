@@ -15,29 +15,6 @@ from src.database.connection import get_db_connection, release_db_connection
 
 
 # ======================================================
-# DB connection & Checkpoint Lookup
-# ======================================================
-
-conn = get_db_connection()
-if conn is None:
-    print("Fatal Error: Could not establish database connection.")
-    exit(1)
-
-cur = conn.cursor()
-
-# Get the last completed checkpoint
-cur.execute(
-    """
-    SELECT MAX(chunk_index)
-    FROM ingestion_checkpoint;
-    """
-)
-last_chunk_index = cur.fetchone()[0]
-last_checkpoint = 0 if last_chunk_index is None else last_chunk_index
-print(f"Resuming ingestion from chunk checkpoint: {last_checkpoint}")
-
-
-# ======================================================
 # Configuration
 # ======================================================
 
@@ -238,6 +215,15 @@ def compute_survey_provenance(df):
     df.loc[df["SDSS_DR16Q_name"].notna(), "source_survey"] = "SDSS"
     return df
 
+def compute_redshift_type(df):
+    """
+    Maps GLADE+ dist_flag values (1=photometric, 2=direct, 3=spectroscopic) to
+    the Data Dictionary's redshift_type CHAR(1) codes ('s', 'p', or NaN/NULL).
+    """
+    df["redshift_type"] = df["dist_flag"].map({3: "s", 1: "p"})
+    return df
+
+
 # ======================================================
 # Transformation Orchestrator (Coordinates the pipeline)
 # ======================================================
@@ -251,6 +237,8 @@ def transform_chunk(cleaned_chunk):
     if cleaned_chunk.empty:
         return cleaned_chunk
 
+    cleaned_chunk = cleaned_chunk.copy()
+
     # 1. First, compute missing distances (Cosmology redshift lookup)
     cleaned_chunk = compute_missing_distances(cleaned_chunk, COSMO)
     
@@ -259,7 +247,7 @@ def transform_chunk(cleaned_chunk):
 
     # 3. Apply the 1000 Mpc volume distance filter on the resolved distances.
     # This prevents galaxies whose distance calculates to >1000 Mpc from polluting our database.
-    cleaned_chunk = cleaned_chunk[cleaned_chunk['d_L'] <= 1000]
+    cleaned_chunk = cleaned_chunk[cleaned_chunk['d_L'] <= 1000].copy()
     
     if cleaned_chunk.empty:
         return cleaned_chunk
@@ -271,6 +259,7 @@ def transform_chunk(cleaned_chunk):
     cleaned_chunk = compute_healpix_indices(cleaned_chunk, HP64, HP512)
     cleaned_chunk = compute_galactic_coordinates_and_extinction(cleaned_chunk)
     cleaned_chunk = compute_survey_provenance(cleaned_chunk)
+    cleaned_chunk = compute_redshift_type(cleaned_chunk)
 
     # Set placeholders required by the database table structure
     cleaned_chunk["coords"] = np.nan
@@ -280,158 +269,162 @@ def transform_chunk(cleaned_chunk):
 
     return cleaned_chunk
 
-# ======================================================
-# Ingestion Start
-# ======================================================
 
-start_time = time.time()
-total_rows = 0
+def run_ingestion(glade_file: Path = GLADE_FILE, chunk_size: int = CHUNK_SIZE) -> None:
+    """Execute checkpointed bulk ingestion of GLADE+ into PostgreSQL."""
+    conn = get_db_connection()
+    if conn is None:
+        raise RuntimeError("Fatal Error: Could not establish database connection.")
 
-print(f"Starting GLADE+ ingestion at {time.ctime(start_time)}")
-print(f"Source File : {GLADE_FILE}\n")
+    cur = conn.cursor()
+    cur.execute("SELECT MAX(chunk_index) FROM ingestion_checkpoint;")
+    last_chunk_index = cur.fetchone()[0]
+    last_checkpoint = 0 if last_chunk_index is None else last_chunk_index
+    print(f"Resuming ingestion from chunk checkpoint: {last_checkpoint}")
 
-# ======================================================
-# Chunk Reader (Reads the massive data file in smaller parts)
-# ======================================================
+    start_time = time.time()
+    total_rows = 0
 
-try:
-    for chunk_idx, chunk in enumerate(
-        pd.read_csv(
-            GLADE_FILE,
-            sep=" ",
-            names=glade_columns,
-            na_values=["null"],
-            chunksize=CHUNK_SIZE,
-            engine="c",
-        ),
-        start=1,
-    ):
-        if chunk_idx <= last_checkpoint:
-            continue
+    print(f"Starting GLADE+ ingestion at {time.ctime(start_time)}")
+    print(f"Source File : {glade_file}\n")
 
-        raw_count = len(chunk)
-        total_rows += raw_count
-
-        # 1. Basic cleaning (keeps only Galaxies, filters out Quasars)
-        cleaned_chunk = clean_chunk(chunk)
-        galaxies_count = len(cleaned_chunk)
-
-        # 2. Distance computation and local volume filtering (d_L <= 1000 Mpc)
-        transformed_chunk = transform_chunk(cleaned_chunk)
-        ingested_count = len(transformed_chunk)
-
-        if ingested_count > 0:
-            buffer = io.StringIO()
-
-            # Define explicit mapping between DataFrame and Database columns
-            db_column_mapping = {
-                'RA': 'ra',
-                'dec': 'dec',
-                'coords': 'coords',
-                'z_helio': 'redshift',
-                'z_flag': 'redshift_type',
-                'd_L': 'luminosity_distance_mpc',
-                'd_L_err': 'luminosity_distance_err_mpc',
-                'dist_flag': 'dist_flag',
-                'b_band_luminosity_solar': 'b_band_luminosity_solar',
-                'b_band_luminosity_missing': 'b_band_luminosity_missing',
-                'stellar_mass_proxy_solar': 'stellar_mass_proxy_solar',
-                'healpix_nside64': 'healpix_nside64',
-                'healpix_nside512': 'healpix_nside512',
-                'completeness_fraction': 'completeness_fraction',
-                'completeness_uncertainty': 'completeness_uncertainty',
-                'high_completeness_uncertainty_flag': 'high_completeness_uncertainty_flag',
-                'extinction_flag': 'extinction_flag',
-                'local_group_imputed': 'local_group_imputed',
-                'imputation_confidence': 'imputation_confidence',
-                'source_survey': 'source_survey'
-            }
-
-            # Keep only the target columns and rename them to match the database schema
-            upload_df = transformed_chunk[list(db_column_mapping.keys())].rename(columns=db_column_mapping)
-
-            # z_flag is a numeric flag (0/1/2/3) matching INT2 in the database schema.
-            # Cast to nullable Int64 so NaN rows are written as \N in the TSV, not 'nan'.
-            if 'redshift_type' in upload_df.columns:
-                upload_df['redshift_type'] = upload_df['redshift_type'].astype('Int64')
-
-            # Cast integer columns to pandas Int64 so they are formatted without decimal points (.0) in the CSV
-            int_cols = [
-                'dist_flag',
-                'b_band_luminosity_missing',
-                'healpix_nside64',
-                'healpix_nside512',
-                'high_completeness_uncertainty_flag',
-                'extinction_flag',
-                'local_group_imputed'
-            ]
-            for col in int_cols:
-                if col in upload_df.columns:
-                    upload_df[col] = upload_df[col].astype('Int64')
-
-            # Write data to StringIO buffer as Tab-Separated Values (TSV)
-            upload_df.to_csv(buffer, index=False, header=False, sep="\t", na_rep="\\N")
-            buffer.seek(0)
-
-            # Execute bulk copy within the active transaction
-            try:
-                db_columns = list(db_column_mapping.values())
-                columns_str = ", ".join(db_columns)
-                copy_sql = f"COPY galaxy ({columns_str}) FROM STDIN WITH CSV DELIMITER E'\\t' NULL '\\N'"
-                
-                # Perform the fast bulk copy
-                cur.copy_expert(copy_sql, buffer)
-
-                # Save a checkpoint so ingestion can resume if interrupted
-                cur.execute(
-                    """
-                    INSERT INTO ingestion_checkpoint (chunk_index, rows_written)
-                    VALUES (%s, %s)
-                    ON CONFLICT (chunk_index) DO UPDATE 
-                    SET rows_written = EXCLUDED.rows_written, completed_at = NOW();
-                    """,
-                    (chunk_idx, ingested_count)
-                )
-
-                # Commit this chunk's data and checkpoint together atomically
-                conn.commit()
-                print(
-                    f"Chunk {chunk_idx:03d} | "
-                    f"Raw: {raw_count:,} | "
-                    f"After quasar filter: {galaxies_count:,} (removed {raw_count - galaxies_count:,}) | "
-                    f"After 1000 Mpc filter: {ingested_count:,} (removed {galaxies_count - ingested_count:,}) | "
-                    f"Loaded to DB: {ingested_count:,}"
-                )
-
-            except Exception as e:
-                conn.rollback()
-                print(f"Chunk {chunk_idx:03d} | Ingestion failed: {e}")
-                raise e
-
-finally:
-    # Run the spatial coords update ONCE after all chunks are loaded.
-    # Doing this per-chunk would scan the entire growing galaxy table every iteration
-    # (O(n^2) total work). Running it once here is O(n) and far more efficient.
     try:
-        print("\nRunning one-time spatial coords update (spoint) on all loaded galaxies...")
-        cur.execute(
-            """
-            UPDATE galaxy
-            SET coords = spoint(radians(ra), radians(dec))
-            WHERE coords IS NULL;
-            """
-        )
-        conn.commit()
-        print("Spatial coords update complete.")
-    except Exception as e:
-        conn.rollback()
-        print(f"Spatial coords update failed: {e}")
-    finally:
-        # Cleanup database connection and cursor safely
-        cur.close()
-        release_db_connection(conn)
-        print("Database connection returned to pool.")
+        for chunk_idx, chunk in enumerate(
+            pd.read_csv(
+                glade_file,
+                sep=" ",
+                names=glade_columns,
+                na_values=["null"],
+                chunksize=chunk_size,
+                engine="c",
+            ),
+            start=1,
+        ):
+            if chunk_idx <= last_checkpoint:
+                continue
 
-print("\nIngestion finished.")
-print(f"Total raw rows processed : {total_rows:,}")
-print(f"Elapsed time             : {time.time() - start_time:.2f} seconds")
+            raw_count = len(chunk)
+            total_rows += raw_count
+
+            # 1. Basic cleaning (keeps only Galaxies, filters out Quasars)
+            cleaned_chunk = clean_chunk(chunk)
+            galaxies_count = len(cleaned_chunk)
+
+            # 2. Distance computation and local volume filtering (d_L <= 1000 Mpc)
+            transformed_chunk = transform_chunk(cleaned_chunk)
+            ingested_count = len(transformed_chunk)
+
+            if ingested_count > 0:
+                buffer = io.StringIO()
+
+                # Define explicit mapping between DataFrame and Database columns
+                db_column_mapping = {
+                    'RA': 'ra',
+                    'dec': 'dec',
+                    'coords': 'coords',
+                    'z_helio': 'redshift',
+                    'redshift_type': 'redshift_type',
+                    'd_L': 'luminosity_distance_mpc',
+                    'd_L_err': 'luminosity_distance_err_mpc',
+                    'dist_flag': 'dist_flag',
+                    'b_band_luminosity_solar': 'b_band_luminosity_solar',
+                    'b_band_luminosity_missing': 'b_band_luminosity_missing',
+                    'stellar_mass_proxy_solar': 'stellar_mass_proxy_solar',
+                    'healpix_nside64': 'healpix_nside64',
+                    'healpix_nside512': 'healpix_nside512',
+                    'completeness_fraction': 'completeness_fraction',
+                    'completeness_uncertainty': 'completeness_uncertainty',
+                    'high_completeness_uncertainty_flag': 'high_completeness_uncertainty_flag',
+                    'extinction_flag': 'extinction_flag',
+                    'local_group_imputed': 'local_group_imputed',
+                    'imputation_confidence': 'imputation_confidence',
+                    'source_survey': 'source_survey'
+                }
+
+                # Keep only the target columns and rename them to match the database schema
+                upload_df = transformed_chunk[list(db_column_mapping.keys())].rename(columns=db_column_mapping)
+
+                # Cast integer columns to pandas Int64 so they are formatted without decimal points (.0) in the CSV
+                int_cols = [
+                    'dist_flag',
+                    'b_band_luminosity_missing',
+                    'healpix_nside64',
+                    'healpix_nside512',
+                    'high_completeness_uncertainty_flag',
+                    'extinction_flag',
+                    'local_group_imputed'
+                ]
+                for col in int_cols:
+                    if col in upload_df.columns:
+                        upload_df[col] = upload_df[col].astype('Int64')
+
+                # Write data to StringIO buffer as Tab-Separated Values (TSV)
+                upload_df.to_csv(buffer, index=False, header=False, sep="\t", na_rep="\\N")
+                buffer.seek(0)
+
+                # Execute bulk copy within the active transaction
+                try:
+                    db_columns = list(db_column_mapping.values())
+                    columns_str = ", ".join(db_columns)
+                    copy_sql = f"COPY galaxy ({columns_str}) FROM STDIN WITH CSV DELIMITER E'\\t' NULL '\\N'"
+
+                    # Perform the fast bulk copy
+                    cur.copy_expert(copy_sql, buffer)
+
+                    # Save a checkpoint so ingestion can resume if interrupted
+                    cur.execute(
+                        """
+                        INSERT INTO ingestion_checkpoint (chunk_index, rows_written)
+                        VALUES (%s, %s)
+                        ON CONFLICT (chunk_index) DO UPDATE
+                        SET rows_written = EXCLUDED.rows_written, completed_at = NOW();
+                        """,
+                        (chunk_idx, ingested_count)
+                    )
+
+                    # Commit this chunk's data and checkpoint together atomically
+                    conn.commit()
+                    print(
+                        f"Chunk {chunk_idx:03d} | "
+                        f"Raw: {raw_count:,} | "
+                        f"After quasar filter: {galaxies_count:,} (removed {raw_count - galaxies_count:,}) | "
+                        f"After 1000 Mpc filter: {ingested_count:,} (removed {galaxies_count - ingested_count:,}) | "
+                        f"Loaded to DB: {ingested_count:,}"
+                    )
+
+                except Exception as e:
+                    conn.rollback()
+                    print(f"Chunk {chunk_idx:03d} | Ingestion failed: {e}")
+                    raise e
+
+    finally:
+        # Run the spatial coords update ONCE after all chunks are loaded.
+        # Doing this per-chunk would scan the entire growing galaxy table every iteration
+        # (O(n^2) total work). Running it once here is O(n) and far more efficient.
+        try:
+            print("\nRunning one-time spatial coords update (spoint) on all loaded galaxies...")
+            cur.execute(
+                """
+                UPDATE galaxy
+                SET coords = spoint(radians(ra), radians(dec))
+                WHERE coords IS NULL;
+                """
+            )
+            conn.commit()
+            print("Spatial coords update complete.")
+        except Exception as e:
+            conn.rollback()
+            print(f"Spatial coords update failed: {e}")
+        finally:
+            # Cleanup database connection and cursor safely
+            cur.close()
+            release_db_connection(conn)
+            print("Database connection returned to pool.")
+
+    print("\nIngestion finished.")
+    print(f"Total raw rows processed : {total_rows:,}")
+    print(f"Elapsed time             : {time.time() - start_time:.2f} seconds")
+
+
+if __name__ == "__main__":
+    run_ingestion()
