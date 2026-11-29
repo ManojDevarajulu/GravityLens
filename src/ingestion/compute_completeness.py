@@ -96,17 +96,16 @@ def compute_completeness_surface_from_aggregates(
     primary_lf: SchechterParams = GEHRELS_2016_LF,
     secondary_lf: SchechterParams = NORBERG_2002_LF,
     cosmo_h: float = DEFAULT_COSMO_H,
+    coarse_pool_below_mpc: float = REFERENCE_DISTANCE_MPC,
+    coarse_nside: int = 16,
 ) -> pd.DataFrame:
     """
     Compute the full (NSIDE pixel x distance shell) completeness surface
     from pre-aggregated pixel/shell observed B-band luminosity sums.
 
-    Expected columns in `agg_df`:
-      - healpix_nside64: int
-      - shell_index: int (0-based index corresponding to floor(d_L / shell_step_mpc))
-      - observed_lum_solar: float
-      - galaxy_count: int (optional, defaults to 0)
-      - extinction_galaxy_count: int (optional, defaults to 0)
+    For shells with d_outer <= coarse_pool_below_mpc, luminosity density is
+    pooled at `coarse_nside` (e.g. NSIDE=16) before projecting back to `nside`
+    to suppress small-volume Poisson shot noise in the Local Volume.
     """
     npix = 12 * (nside ** 2)
     shells = build_distance_shells(max_distance_mpc, shell_step_mpc)
@@ -139,14 +138,30 @@ def compute_completeness_surface_from_aggregates(
         if "extinction_galaxy_count" in valid.columns:
             np.add.at(ext_cnt, (pix_idx, sh_idx), valid["extinction_galaxy_count"].fillna(0).to_numpy(dtype=np.int64))
 
+    hp = HEALPix(nside=nside, order="ring", frame="icrs")
+    pixel_coords = hp.healpix_to_skycoord(np.arange(npix))
+
     obs_density = obs_lum / shell_volumes[None, :]
+    if coarse_pool_below_mpc > 0 and nside > coarse_nside:
+        hp_coarse = HEALPix(nside=coarse_nside, order="ring", frame="icrs")
+        parent_pix = hp_coarse.skycoord_to_healpix(pixel_coords)
+        coarse_npix = 12 * (coarse_nside ** 2)
+        for s_idx, (_, d_outer) in enumerate(shells):
+            if d_outer <= coarse_pool_below_mpc:
+                coarse_lum = np.bincount(parent_pix, weights=obs_lum[:, s_idx], minlength=coarse_npix)
+                coarse_vol = np.bincount(
+                    parent_pix,
+                    weights=np.full(npix, shell_volumes[s_idx], dtype=np.float64),
+                    minlength=coarse_npix,
+                )
+                coarse_density = np.where(coarse_vol > 0, coarse_lum / coarse_vol, 0.0)
+                obs_density[:, s_idx] = coarse_density[parent_pix]
+
     comp_primary = np.clip(obs_density / rho_primary, 0.0, 1.0)
     comp_secondary = np.clip(obs_density / rho_secondary, 0.0, 1.0)
     uncertainty = np.abs(comp_primary - comp_secondary)
 
-    # Galactic plane pixels (majority of galaxies with |b| < 10 deg) get explicit uncertainty boost
-    hp = HEALPix(nside=nside, order="ring", frame="icrs")
-    pixel_coords = hp.healpix_to_skycoord(np.arange(npix))
+    # Galactic plane pixels (|b| < 10 deg) get explicit uncertainty flag
     pixel_abs_gal_lat = np.abs(pixel_coords.galactic.b.deg)
     galactic_plane_pix = pixel_abs_gal_lat < 10.0
 
@@ -191,6 +206,8 @@ def compute_completeness_surface_from_galaxies(
     primary_lf: SchechterParams = GEHRELS_2016_LF,
     secondary_lf: SchechterParams = NORBERG_2002_LF,
     cosmo_h: float = DEFAULT_COSMO_H,
+    coarse_pool_below_mpc: float = REFERENCE_DISTANCE_MPC,
+    coarse_nside: int = 16,
 ) -> pd.DataFrame:
     """Compute the completeness surface directly from a galaxy-level DataFrame."""
     required = {"healpix_nside64", "luminosity_distance_mpc", "b_band_luminosity_solar"}
@@ -240,6 +257,8 @@ def compute_completeness_surface_from_galaxies(
         primary_lf=primary_lf,
         secondary_lf=secondary_lf,
         cosmo_h=cosmo_h,
+        coarse_pool_below_mpc=coarse_pool_below_mpc,
+        coarse_nside=coarse_nside,
     )
 
 

@@ -24,22 +24,22 @@
 
 Phase 1 requires spatial crossmatch queries to complete in `< 1.0s`:
 
-- **HEALPix `NSIDE=512` Index Query** (500 pixels, `50–250 Mpc`, 90 rows returned): **`0.1111 s`** (`< 1.0s` Pass)
-- **`pg_sphere` Spherical Cone Query** (`2.0°` radius around `RA=197.45, Dec=-23.38`, `20–80 Mpc`, 45 rows returned): **`0.0220 s`** (`< 1.0s` Pass)
+- **HEALPix `NSIDE=512` Index Query** (500 pixels, `50–250 Mpc`, 90 rows returned): **`0.1233 s`** (`< 1.0s` Pass)
+- **`pg_sphere` Spherical Cone Query** (`2.0°` radius around `RA=197.45, Dec=-23.38`, `20–80 Mpc`, 45 rows returned): **`0.0223 s`** (`< 1.0s` Pass)
 
 ---
 
-## 3. Anisotropic Completeness Mask Summary (`NSIDE = 64`)
+## 3. Anisotropic Completeness Mask Summary (`NSIDE = 64`, `NSIDE = 16` Pooled `< 100 Mpc`)
 
 - **Primary Schechter Calibration:** `Gehrels2016` ($\phi_* = 1.6 \times 10^{-2} h^3\text{ Mpc}^{-3}$, $M_B^* - 5\log_{10} h = -19.70$, $\alpha = -1.07$)
 - **Secondary Schechter Calibration:** `Norberg2002` ($\phi_* = 1.61 \times 10^{-2} h^3\text{ Mpc}^{-3}$, $M_B^* - 5\log_{10} h = -19.66$, $\alpha = -1.21$)
-- **Surface Grid:** `49,152` pixels $\times$ `10` shells (`50 Mpc` steps, `0–500 Mpc`) = `491,520` cells
-- **Overall Mean `completeness_fraction` across `galaxy`:** `0.5939`
+- **Surface Grid:** `49,152` pixels $\times$ `10` shells (`50 Mpc` steps, `0–500 Mpc`) = `491,520` cells (`NSIDE=16` coarse pooling inside `100 Mpc` to suppress Poisson shot noise)
+- **Overall Mean `completeness_fraction` across `galaxy`:** `0.5948`
 
 | Distance Shell (Mpc) | Galaxies | Mean Completeness | High-Lat Mean (`|b| >= 10°`) | Galactic Plane Mean (`|b| < 10°`) | Mean Uncertainty |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| `0 – 50` | 36,202 | 0.1573 | 0.1551 | 0.1676 | 0.0037 |
-| `50 – 100` | 71,818 | 0.2893 | 0.3067 | 0.2067 | 0.0083 |
+| `0 – 50` | 36,202 | 0.4488 | 0.4570 | 0.4098 | 0.0138 |
+| `50 – 100` | 71,818 | 0.5572 | 0.5898 | 0.4021 | 0.0233 |
 | `100 – 150` | 131,479 | 0.3715 | 0.4075 | 0.2003 | 0.0146 |
 | `150 – 200` | 208,465 | 0.4346 | 0.4848 | 0.1957 | 0.0201 |
 | `200 – 250` | 297,692 | 0.4762 | 0.5368 | 0.1881 | 0.0239 |
