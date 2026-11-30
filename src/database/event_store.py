@@ -17,8 +17,11 @@ def upsert_event(
     localization_area_a90_deg2: Optional[float],
     localization_area_a95_deg2: Optional[float],
     pipeline_status: str = "processing",
-) -> None:
-    """Insert or update a GW event record in the `event` table."""
+) -> str:
+    """
+    Insert or update a GW event record and return its stored status.
+    A retracted event stays retracted, even if an older alert is replayed.
+    """
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -50,7 +53,10 @@ def upsert_event(
                 p_nsbh = EXCLUDED.p_nsbh,
                 p_bbh = EXCLUDED.p_bbh,
                 p_terrestrial = EXCLUDED.p_terrestrial,
-                pipeline_status = EXCLUDED.pipeline_status;
+                pipeline_status = CASE WHEN event.pipeline_status = 'retracted'
+                                       THEN event.pipeline_status
+                                       ELSE EXCLUDED.pipeline_status END
+            RETURNING pipeline_status;
             """,
             (
                 alert.event_id,
@@ -68,14 +74,26 @@ def upsert_event(
                 pipeline_status,
             ),
         )
+        stored_status = cur.fetchone()[0]
+    conn.commit()
+    return stored_status
+
+
+def record_crossmatch(conn, event_id: str, credible_level_used: float, candidates_matched: int) -> None:
+    """Record the credible level used and how many galaxies matched before any cap."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE event SET credible_level_used = %s, candidates_matched = %s WHERE event_id = %s;",
+            (float(credible_level_used), int(candidates_matched), event_id),
+        )
     conn.commit()
 
 
 def update_event_status(conn, event_id: str, status: str) -> None:
-    """Update `pipeline_status` for an existing event."""
+    """Update `pipeline_status` for an existing event. Retraction is final."""
     with conn.cursor() as cur:
         cur.execute(
-            "UPDATE event SET pipeline_status = %s WHERE event_id = %s;",
+            "UPDATE event SET pipeline_status = %s WHERE event_id = %s AND pipeline_status <> 'retracted';",
             (status, event_id),
         )
     conn.commit()

@@ -27,15 +27,13 @@ class ParsedAlert:
     is_retraction: bool = False
     is_significant: bool = True
 
-    def should_process(self, min_p_bns: float = 0.0, max_p_terrestrial: float = 0.5) -> bool:
-        """Return True if alert is an actionable astrophysical event for candidate crossmatch."""
+    def should_process(self, min_p_ns: float = 0.05, max_p_terrestrial: float = 0.5) -> bool:
+        """Return True if alert is an actionable event that could involve a neutron star."""
         if self.is_retraction or not self.is_significant:
             return False
         if self.p_terrestrial > max_p_terrestrial:
             return False
-        if self.p_bns < min_p_bns and self.p_nsbh < min_p_bns:
-            return False
-        return True
+        return self.p_bns + self.p_nsbh >= min_p_ns
 
 
 def _parse_utc(timestamp_str: Optional[str]) -> datetime:

@@ -49,6 +49,8 @@ erDiagram
         float p_bbh
         float p_terrestrial
         varchar pipeline_status
+        float credible_level_used
+        int candidates_matched
     }
     candidate {
         integer candidate_id PK
@@ -151,7 +153,9 @@ CREATE TABLE event (
     p_nsbh DOUBLE PRECISION NOT NULL,
     p_bbh DOUBLE PRECISION NOT NULL,
     p_terrestrial DOUBLE PRECISION NOT NULL,
-    pipeline_status VARCHAR(16) NOT NULL DEFAULT 'received' -- 'received', 'processing', 'complete', 'retracted', 'failed'
+    pipeline_status VARCHAR(16) NOT NULL DEFAULT 'received', -- 'received', 'processing', 'complete', 'retracted', 'failed'
+    credible_level_used DOUBLE PRECISION,
+    candidates_matched INT4
 );
 ```
 

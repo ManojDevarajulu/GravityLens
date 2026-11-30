@@ -14,7 +14,7 @@ from src.crossmatch.distance_filter import apply_distance_filter
 from src.crossmatch.feature_assembler import assemble_candidate_features
 from src.crossmatch.spatial_filter import query_spatial_candidates
 from src.database.connection import get_db_connection, release_db_connection
-from src.database.event_store import update_event_status, upsert_event
+from src.database.event_store import record_crossmatch, update_event_status, upsert_event
 
 DEFAULT_BENCHMARKS = [
     {
@@ -63,11 +63,11 @@ def profile_event(conn, spec: Dict[str, Any], persist: bool = True) -> Dict[str,
         )
 
     t1 = time.perf_counter()
-    spatial_df, level_used = query_spatial_candidates(conn, skymap.pixels_df)
+    spatial = query_spatial_candidates(conn, skymap.pixels_df)
     t_spatial = time.perf_counter() - t1
 
     t2 = time.perf_counter()
-    dist_df = apply_distance_filter(spatial_df)
+    dist_df = apply_distance_filter(spatial.candidates)
     t_dist = time.perf_counter() - t2
 
     t3 = time.perf_counter()
@@ -78,6 +78,7 @@ def profile_event(conn, spec: Dict[str, Any], persist: bool = True) -> Dict[str,
     rows_written = 0
     if persist:
         rows_written = write_candidates(conn, alert.event_id, cand_df)
+        record_crossmatch(conn, alert.event_id, spatial.credible_level_used, spatial.matched_count)
         update_event_status(conn, alert.event_id, "complete")
     t_write = time.perf_counter() - t4
 
@@ -90,9 +91,10 @@ def profile_event(conn, spec: Dict[str, Any], persist: bool = True) -> Dict[str,
         "a95_deg2": round(skymap.localization_area_a95_deg2, 2),
         "distance_mode_mpc": round(skymap.distance_mode_mpc, 2),
         "distance_sigma_mpc": round(skymap.distance_sigma_mpc, 2),
-        "credible_level_used": level_used,
+        "credible_level_used": spatial.credible_level_used,
         "nside512_query_pixels": len(skymap.pixels_df),
-        "spatial_candidates": len(spatial_df),
+        "matched_candidates": spatial.matched_count,
+        "truncated": spatial.truncated,
         "final_candidates": len(cand_df),
         "rows_written": rows_written,
         "timings_sec": {

@@ -36,7 +36,7 @@ Each galaxy node represents a candidate host galaxy extracted from the GLADE+ ca
 | Feature Index | Feature Name                  | Type   | Unit          | Description                                        | Source / Formula                                                                  |
 | :------------ | :---------------------------- | :----- | :------------ | :------------------------------------------------- | :-------------------------------------------------------------------------------- |
 | `x_g[0]`    | `gw_pixel_probability`      | float  | probability   | BAYESTAR probability density at the galaxy's pixel | Sky map FITS (NSIDE 512)                                                          |
-| `x_g[1]`    | `distance_likelihood_score` | float  | likelihood    | Gaussian distance likelihood                       | $\mathcal{N}(d_{\text{galaxy}} \mid \mu_{\text{pixel}}, \sigma_{\text{pixel}})$ |
+| `x_g[1]`    | `distance_likelihood_score` | float  | likelihood    | Volume-density distance term (Amendment A1)        | $\hat N \cdot \mathcal{N}(d_{\text{galaxy}} \mid \mu_{\text{pixel}}, \sigma_{\text{eff}})$ |
 | `x_g[2]`    | `b_band_luminosity_solar`   | float  | $L_{\odot}$ | Solar absolute B-band luminosity                   | Computed from catalog B-mag                                                       |
 | `x_g[3]`    | `stellar_mass_proxy_solar`  | float  | $M_{\odot}$ | Stellar mass proxy                                 | $L_{\text{B}} \times 1.4$                                                       |
 | `x_g[4]`    | `completeness_fraction`     | float  | ratio         | Survey completeness at galaxy position             | Phase 1 completeness surface                                                      |

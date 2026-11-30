@@ -82,6 +82,14 @@ class TestSkyMapParser(unittest.TestCase):
         self.assertEqual(len(parsed.pixels_df), 640)
         self.assertGreater(parsed.pixels_df["gw_pixel_probability"].sum(), 0.98)
 
+    def test_skymap_without_distance_columns_is_rejected(self):
+        full = _build_synthetic_flat_nested_hdul(nside=64)
+        flat = fits.BinTableHDU.from_columns([full[1].columns["PROB"]])
+        flat.header["ORDERING"] = "NESTED"
+        flat.header["NSIDE"] = 64
+        with self.assertRaisesRegex(ValueError, "DISTMU"):
+            parse_skymap_hdul(fits.HDUList([fits.PrimaryHDU(), flat]))
+
 
 if __name__ == "__main__":
     unittest.main()

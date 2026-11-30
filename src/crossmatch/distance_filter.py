@@ -1,4 +1,4 @@
-"""Stage 2: 3D distance window filtering and Singer et al. (2016) likelihood."""
+"""Stage 2: 3D distance window filtering and Singer et al. (2016) volume probability density."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 MIN_EFFECTIVE_SIGMA_MPC = 1.0
+DISTANCE_WINDOW_SIGMA = 3.0
 MAX_CATALOG_DISTANCE_MPC = 1000.0
 DEFAULT_PHOTOZ_REL_ERR = 0.05
 DEFAULT_SPECZ_REL_ERR = 0.005
@@ -43,9 +44,10 @@ def compute_distance_likelihood(
     sigma_gal: np.ndarray | None = None,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """
-    Evaluate Singer et al. (2016) conditional 3D radial density convolved with
-    galaxy distance uncertainty:
-        p(d | n) = (d^2 / (sqrt(2*pi) * sigma_eff)) * dist_norm * exp(-0.5 * ((d - mu)/sigma_eff)^2)
+    Distance term of the probability per unit volume (Singer et al. 2016):
+        score = DISTNORM * N(d | mu, sigma_eff)        [Mpc^-3 once multiplied by sky probability / area]
+    There is deliberately no d^2 factor: that belongs to the distance density p(d | n), not to dP/dV.
+    sigma_eff adds the galaxy's own distance error in quadrature. Invalid pixels score zero.
     Returns (distance_likelihood_score, sigma_eff).
     """
     if sigma_gal is None:
@@ -54,17 +56,16 @@ def compute_distance_likelihood(
     sigma_eff = np.sqrt(np.maximum(dist_sigma, 0.0) ** 2 + np.maximum(sigma_gal, 0.0) ** 2)
     sigma_eff = np.maximum(sigma_eff, MIN_EFFECTIVE_SIGMA_MPC)
 
-    norm_term = np.where(np.isfinite(dist_norm) & (dist_norm > 0), dist_norm, 1.0)
     z_score = (d_gal - dist_mu) / sigma_eff
     gaussian = np.exp(-0.5 * (z_score ** 2)) / (np.sqrt(2.0 * np.pi) * sigma_eff)
-    likelihood = (np.maximum(d_gal, 0.0) ** 2) * norm_term * gaussian
+    likelihood = dist_norm * gaussian
     likelihood = np.where(np.isfinite(likelihood) & (likelihood >= 0.0), likelihood, 0.0)
     return likelihood, sigma_eff
 
 
 def apply_distance_filter(
     candidates_df: pd.DataFrame,
-    n_sigma: float = 3.0,
+    n_sigma: float = DISTANCE_WINDOW_SIGMA,
     max_distance_mpc: float = MAX_CATALOG_DISTANCE_MPC,
 ) -> pd.DataFrame:
     """Filter spatial candidates to |d_L - mu| <= n_sigma * sigma_eff and attach distance likelihood."""
@@ -77,11 +78,7 @@ def apply_distance_filter(
     d_gal = df["luminosity_distance_mpc"].to_numpy(dtype=np.float64)
     dist_mu = df["dist_mu"].to_numpy(dtype=np.float64)
     dist_sigma = df["dist_sigma"].to_numpy(dtype=np.float64)
-    dist_norm = (
-        df["dist_norm"].to_numpy(dtype=np.float64)
-        if "dist_norm" in df.columns
-        else np.ones(len(df), dtype=np.float64)
-    )
+    dist_norm = df["dist_norm"].to_numpy(dtype=np.float64)
 
     sigma_gal = estimate_galaxy_distance_sigma(df)
     likelihood, sigma_eff = compute_distance_likelihood(
@@ -92,7 +89,14 @@ def apply_distance_filter(
         sigma_gal=sigma_gal,
     )
 
-    valid_posterior = np.isfinite(dist_mu) & np.isfinite(dist_sigma) & (dist_mu > 0) & (dist_sigma > 0)
+    # mu may legitimately be negative; LVK marks invalid pixels with mu = inf and DISTNORM = 0.
+    valid_posterior = (
+        np.isfinite(dist_mu)
+        & np.isfinite(dist_sigma)
+        & (dist_sigma > 0)
+        & np.isfinite(dist_norm)
+        & (dist_norm > 0)
+    )
     in_bounds = np.isfinite(d_gal) & (d_gal > 0.0) & (d_gal <= max_distance_mpc)
     in_window = valid_posterior & (np.abs(d_gal - dist_mu) <= n_sigma * sigma_eff)
     keep = in_bounds & in_window

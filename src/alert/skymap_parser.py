@@ -211,17 +211,15 @@ def parse_skymap_hdul(hdul: fits.HDUList) -> ParsedSkyMap:
         else:
             ipix_nest = np.arange(npix, dtype=np.int64)
 
-    has_3d = {"DISTMU", "DISTSIGMA", "DISTNORM"}.issubset(cols)
-    if has_3d:
-        dist_mu = np.asarray(data["DISTMU"], dtype=np.float64)
-        dist_sigma = np.asarray(data["DISTSIGMA"], dtype=np.float64)
-        dist_norm = np.asarray(data["DISTNORM"], dtype=np.float64)
-    else:
-        dist_mean = float(header.get("DISTMEAN", 100.0))
-        dist_std = float(header.get("DISTSTD", 30.0))
-        dist_mu = np.full(len(prob), dist_mean, dtype=np.float64)
-        dist_sigma = np.full(len(prob), dist_std, dtype=np.float64)
-        dist_norm = np.ones(len(prob), dtype=np.float64)
+    missing = {"DISTMU", "DISTSIGMA", "DISTNORM"} - cols
+    if missing:
+        raise ValueError(
+            f"Sky map has no 3D distance information (missing {', '.join(sorted(missing))}); "
+            "a 3D crossmatch is not possible."
+        )
+    dist_mu = np.asarray(data["DISTMU"], dtype=np.float64)
+    dist_sigma = np.asarray(data["DISTSIGMA"], dtype=np.float64)
+    dist_norm = np.asarray(data["DISTNORM"], dtype=np.float64)
 
     sort_idx, a90_deg2, a95_deg2, idx90, idx99 = _compute_credible_areas(prob, pixel_area_deg2)
 
@@ -231,14 +229,20 @@ def parse_skymap_hdul(hdul: fits.HDUList) -> ParsedSkyMap:
     # Distance summary parameters matching Data Dictionary definitions
     peak_idx = int(sort_idx[0])
     peak_mu = dist_mu[peak_idx]
-    distance_mode_mpc = float(
-        peak_mu if np.isfinite(peak_mu) and peak_mu > 0 else header.get("DISTMEAN", 100.0)
-    )
+    if np.isfinite(peak_mu) and peak_mu > 0:
+        distance_mode_mpc = float(peak_mu)
+    elif "DISTMEAN" in header:
+        distance_mode_mpc = float(header["DISTMEAN"])
+    else:
+        raise ValueError("Sky map has no usable distance at its peak pixel and no DISTMEAN header.")
     sig90 = dist_sigma[idx90]
     valid_sig90 = sig90[np.isfinite(sig90) & (sig90 > 0)]
-    distance_sigma_mpc = float(
-        np.median(valid_sig90) if len(valid_sig90) > 0 else header.get("DISTSTD", 30.0)
-    )
+    if len(valid_sig90) > 0:
+        distance_sigma_mpc = float(np.median(valid_sig90))
+    elif "DISTSTD" in header:
+        distance_sigma_mpc = float(header["DISTSTD"])
+    else:
+        raise ValueError("Sky map has no usable distance uncertainty and no DISTSTD header.")
 
     pixels_df = _project_nested_cells_to_nside512_ring(
         orders=orders[idx99],

@@ -34,6 +34,38 @@ class TestDistanceFilter(unittest.TestCase):
         self.assertEqual(list(filtered["galaxy_id"]), [1, 3])
         self.assertGreater(filtered.iloc[0]["distance_likelihood_score"], filtered.iloc[1]["distance_likelihood_score"])
 
+    def test_score_is_volume_density_without_distance_squared(self):
+        # Equal offsets on either side of the peak must score equally.
+        out = apply_distance_filter(frame([80.0, 160.0], mu=120.0, sigma=20.0, norm=1e-4))
+        for d, score in zip([80.0, 160.0], out["distance_likelihood_score"]):
+            sigma_eff = np.sqrt(20.0 ** 2 + (0.005 * d) ** 2)
+            expected = 1e-4 * np.exp(-0.5 * (40.0 / sigma_eff) ** 2) / (np.sqrt(2 * np.pi) * sigma_eff)
+            self.assertAlmostEqual(score / expected, 1.0, places=9)
+
+    def test_invalid_normalisation_is_dropped_not_replaced(self):
+        for norm in (0.0, np.nan, np.inf):
+            self.assertEqual(len(apply_distance_filter(frame([120.0], 120.0, 20.0, norm))), 0, norm)
+
+    def test_negative_mu_is_valid(self):
+        self.assertEqual(len(apply_distance_filter(frame([30.0], -50.0, 60.0, 1e-3))), 1)
+
+    def test_missing_normalisation_column_is_an_error(self):
+        with self.assertRaises(KeyError):
+            apply_distance_filter(frame([120.0], 120.0, 20.0, 1e-4).drop(columns="dist_norm"))
+
+
+def frame(distances, mu, sigma, norm):
+    n = len(distances)
+    return pd.DataFrame(
+        {
+            "luminosity_distance_mpc": distances,
+            "redshift_type": ["s"] * n,
+            "dist_mu": [mu] * n,
+            "dist_sigma": [sigma] * n,
+            "dist_norm": [norm] * n,
+        }
+    )
+
 
 if __name__ == "__main__":
     unittest.main()

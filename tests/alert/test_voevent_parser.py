@@ -74,6 +74,17 @@ class TestVOEventParser(unittest.TestCase):
         self.assertTrue(retracted.is_retraction)
         self.assertFalse(retracted.should_process())
 
+    def test_only_events_with_a_neutron_star_probability_are_processed(self):
+        def processed(**classification):
+            return parse_alert(
+                {"superevent_id": "S1", "alert_type": "INITIAL", "event": {"classification": classification}}
+            ).should_process()
+
+        self.assertFalse(processed(BBH=0.99))
+        self.assertFalse(processed(BBH=0.97, BNS=0.02, NSBH=0.01))
+        self.assertTrue(processed(NSBH=0.62, Terrestrial=0.38))
+        self.assertTrue(processed(BNS=0.05, BBH=0.95))
+
 
 if __name__ == "__main__":
     unittest.main()
