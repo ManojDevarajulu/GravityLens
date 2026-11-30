@@ -53,6 +53,8 @@ CREATE TABLE event (
     p_bbh                           DOUBLE PRECISION NOT NULL,
     p_terrestrial                   DOUBLE PRECISION NOT NULL,
     pipeline_status                 VARCHAR(16) NOT NULL DEFAULT 'received',
+    credible_level_used             DOUBLE PRECISION,
+    candidates_matched              INT4,
     literature_context              TEXT
 );
 

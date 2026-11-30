@@ -48,7 +48,11 @@ class TestComputeCompleteness(unittest.TestCase):
             }
         )
         surface = compute_completeness_surface_from_aggregates(
-            agg, nside=nside, max_distance_mpc=200.0, shell_step_mpc=50.0
+            agg,
+            nside=nside,
+            max_distance_mpc=200.0,
+            shell_step_mpc=50.0,
+            coarse_pool_below_mpc=0.0,
         )
         self.assertEqual(len(surface), npix * 4)
 
@@ -78,7 +82,11 @@ class TestComputeCompleteness(unittest.TestCase):
             }
         )
         surface = compute_completeness_surface_from_galaxies(
-            galaxies, nside=nside, max_distance_mpc=150.0, shell_step_mpc=50.0
+            galaxies,
+            nside=nside,
+            max_distance_mpc=150.0,
+            shell_step_mpc=50.0,
+            coarse_pool_below_mpc=0.0,
         )
 
         # Midpoint between 25 Mpc (c=1.0) and 75 Mpc (c=0.2) is 50 Mpc -> c=0.6
@@ -101,6 +109,25 @@ class TestComputeCompleteness(unittest.TestCase):
                 self.assertEqual(hdul[0].header["NSIDE"], nside)
                 self.assertEqual(hdul["COMPLETENESS"].data.shape, (3, 12 * nside ** 2))
                 self.assertEqual(hdul["UNCERTAINTY"].data.shape, (3, 12 * nside ** 2))
+
+    def test_coarse_nside16_pooling_below_100_mpc(self):
+        nside = DEFAULT_NSIDE
+        vol0 = shell_pixel_volume_mpc3(0.0, 50.0, nside=nside)
+        rho = GEHRELS_2016_LF.expected_luminosity_density()
+        # Put 16x expected density in one NSIDE=64 pixel (pixel 0); its 15 sibling pixels
+        # inside the same NSIDE=16 parent should receive pooled completeness = 1.0.
+        agg = pd.DataFrame(
+            {
+                "healpix_nside64": [0],
+                "shell_index": [0],
+                "observed_lum_solar": [16.0 * rho * vol0],
+            }
+        )
+        surface = compute_completeness_surface_from_aggregates(
+            agg, nside=nside, max_distance_mpc=150.0, shell_step_mpc=50.0
+        )
+        shell0 = surface[surface["shell_index"] == 0]
+        self.assertGreaterEqual((shell0["completeness_fraction"] > 0.99).sum(), 15)
 
 
 if __name__ == "__main__":

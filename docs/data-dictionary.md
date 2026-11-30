@@ -189,13 +189,15 @@ Type: float. Range: 0.0 to 1.0. Source: LVK GCN alert classification field. Desc
 
 ### pipeline_status
 
-Type: character varying, maximum 16 characters. Values: received, processing, complete, retracted, failed. Source: updated by the pipeline orchestration layer as the event progresses through processing stages. Description: current processing state of the event. Retracted events have their candidate sets preserved in the database but flagged as invalid for all metric computations.
+Type: character varying, maximum 16 characters. Values: received, processing, complete, retracted, failed. Source: updated by the pipeline orchestration layer as the event progresses through processing stages. Description: current processing state of the event. Retracted events have their candidate sets preserved in the database but flagged as invalid for all metric computations. Retraction is final: a replayed or later alert does not change it.
 
----
+### credible_level_used
 
-## Section 3: Candidate Set Fields
+Type: float, nullable. Values: 0.99 or 0.90. Source: Phase 2 crossmatch. Description: sky credible region from which candidates were drawn; 0.90 when more than 100,000 galaxies matched the 99 percent region.
 
-These fields describe a single candidate galaxy in the context of a specific GW event and are stored in the candidate table. Each row represents one galaxy-event pair.
+### candidates_matched
+
+Type: integer, nullable. Source: Phase 2 crossmatch. Description: galaxies matching the sky region and distance window before the 50,000 cap. A value above the stored candidate count means the set was truncated.
 
 ### candidate_id
 
@@ -215,7 +217,7 @@ Type: float. Range: 0.0 to approximately 0.01 for typical sky map pixels. Source
 
 ### distance_likelihood_score
 
-Type: float. Range: 0.0 to a positive real number whose scale depends on the distance posterior width. Source: computed during Phase 2 as the Gaussian probability density function evaluated at luminosity_distance_mpc given the pixel's distance posterior mean and standard deviation. Description: the distance compatibility score for this galaxy given the GW event's distance posterior at its sky position. This is the second term of the classical heuristic score after normalization.
+Type: float, inverse cubic megaparsecs. Range: 0.0 upwards. Source: computed during Phase 2 as DISTNORM multiplied by the Gaussian probability density of luminosity_distance_mpc given the pixel's DISTMU and the combined sky map and galaxy distance uncertainty (Phase 0 Design Amendment A1). No distance-squared factor is applied. Description: the line-of-sight part of the probability per unit volume at this galaxy.
 
 ### joint_localization_score
 

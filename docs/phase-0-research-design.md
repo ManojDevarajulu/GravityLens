@@ -18,6 +18,9 @@ A heterogeneous graph neural network operating on a bipartite galaxy-tile graph,
 
 ## Baseline Formulation
 
+> [!IMPORTANT]
+> The distance term below is superseded by **Design Amendment A1**.
+
 The classical heuristic baseline is the mathematical floor against which all models are measured. It assigns each candidate galaxy a score computed as the product of three terms.
 
 The first term is the gravitational wave pixel probability. For each candidate galaxy, we identify the HEALPix pixel at resolution NSIDE 512 that contains the galaxy's sky position. The GW sky map assigns a probability density value to each pixel representing the posterior probability that the GW source lies within that pixel's solid angle. This value is read directly from the sky map FITS file's probability array and requires no transformation beyond normalization to verify that the full-sky probabilities sum to one.
@@ -74,6 +77,24 @@ The joint localization score is the product of the raw GW pixel probability and 
 
 > [!NOTE]
 > **Future Feature Extensions:** Future versions of this framework may incorporate galaxy morphology, color, star formation proxies, or catalog-derived stellar mass estimates as model inputs, once selection bias and completeness effects are formally understood.
+
+---
+
+## Design Amendment A1: Distance Term as Volume Probability Density (2026-11-30)
+
+**Supersedes** the distance likelihood in the Baseline Formulation and Feature Engineering sections above. Approved by the project owner during review of Phase 2, before any model was trained or any metric computed.
+
+**New definition.** For a galaxy at catalog distance $d$ with distance error $\sigma_{gal}$, in a sky map pixel with `DISTMU` $\mu$, `DISTSIGMA` $\sigma$ and `DISTNORM` $\hat N$:
+
+$$\text{distance\_likelihood\_score} = \hat N \cdot \mathcal{N}(d \mid \mu, \sigma_{eff}), \qquad \sigma_{eff} = \max\left(\sqrt{\sigma^2 + \sigma_{gal}^2},\ 1\ \text{Mpc}\right)$$
+
+Multiplied by the pixel probability (NSIDE 512 pixels share one solid angle), this is proportional to the posterior probability per unit volume at the galaxy. The classical score is `gw_pixel_probability x distance_likelihood_score x normalized B-band luminosity`.
+
+- $\sigma_{gal}$ is the catalog distance error when positive; otherwise 5% of $d$ for photometric redshifts and 0.5% otherwise.
+- Pixels are invalid, and their galaxies excluded, unless $\mu$ is finite, $\sigma > 0$ and $\hat N > 0$. $\mu$ may be negative.
+- Candidates lie within $3\sigma_{eff}$ of $\mu$. When more than 50,000 match, those with the highest classical score are kept, galaxies without luminosity rank last, and the matched count and credible level are stored on the event.
+
+**Justification.** The plain Gaussian omits $\hat N$, which differs between pixels, so scores are not comparable across the sky. Singer et al. (2016, supplement arXiv:1605.04242) define the distance density as $p(r \mid \hat n) = \hat N\,\mathcal{N}(r \mid \mu, \sigma)\,r^2$ and rank galaxies by probability per unit volume, in which the $r^2$ cancels. Adding $\sigma_{gal}$ in quadrature is this project's extension: it marginalizes the Gaussian term over a Gaussian galaxy distance error with a flat distance prior.
 
 ---
 
